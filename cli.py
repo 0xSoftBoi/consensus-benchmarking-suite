@@ -25,8 +25,26 @@ from benchmarks.visualize import save_charts
 ALL_ALGOS = ["pbft", "pos", "pow"]
 
 
-def _parse_int_list(value: str) -> list:
-    return [int(x.strip()) for x in value.split(",") if x.strip()]
+def validate_output_dir(ctx, param, value):
+    """Ensure output dir is within current working directory or an explicit allowed base."""
+    abs_output = os.path.abspath(value)
+    cwd = os.path.abspath(".")
+    # Allow: subdirs of cwd, or /tmp
+    if not (abs_output.startswith(cwd) or abs_output.startswith("/tmp")):
+        raise click.BadParameter(
+            f"Output directory must be within current directory or /tmp. Got: {abs_output}"
+        )
+    return value
+
+
+def _parse_int_list(ctx, param, value):
+    try:
+        parsed = [int(x.strip()) for x in value.split(",") if x.strip()]
+        if not all(1 <= x <= 1000 for x in parsed):
+            raise click.BadParameter("Values must be between 1 and 1000")
+        return parsed
+    except ValueError:
+        raise click.BadParameter("Must be comma-separated integers")
 
 
 @click.group()
@@ -47,18 +65,24 @@ def cli():
     default="4,7,10,16",
     show_default=True,
     help="Comma-separated list of node counts.",
+    callback=_parse_int_list,
+    is_eager=False,
 )
 @click.option(
     "--txs",
     default="100,1000",
     show_default=True,
     help="Comma-separated list of transaction counts per round.",
+    callback=_parse_int_list,
+    is_eager=False,
 )
 @click.option(
     "--output",
     default="results",
     show_default=True,
     help="Directory to write results (CSV + optional charts).",
+    callback=validate_output_dir,
+    is_eager=False,
 )
 @click.option(
     "--visualize",
@@ -70,7 +94,8 @@ def cli():
     "--rounds",
     default=5,
     show_default=True,
-    help="Simulation rounds per configuration (results are averaged).",
+    type=click.IntRange(1, 100),
+    help="Simulation rounds per configuration (results are averaged). Max 100.",
 )
 def benchmark(algo, nodes, txs, output, visualize, rounds):
     """Run consensus algorithm benchmarks and print a comparison table."""
@@ -85,8 +110,8 @@ def benchmark(algo, nodes, txs, output, visualize, rounds):
                 f"Unknown algorithm(s): {unknown}. Choose from: {ALL_ALGOS}"
             )
 
-    node_counts = _parse_int_list(nodes)
-    tx_counts = _parse_int_list(txs)
+    node_counts = nodes
+    tx_counts = txs
 
     click.echo(f"\nRunning benchmarks:")
     click.echo(f"  Algorithms : {', '.join(a.upper() for a in algorithms)}")
